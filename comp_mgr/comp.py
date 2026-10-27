@@ -179,7 +179,7 @@ class Rorze():
         + Component-Specific Stuff
         """
         # System-Specific settings
-        host_ip = -1
+        host_ip = "255.255.255.255" if self.identifier in PREALIGNERS else -1
         port = 12000
         if self.system == "WMC":
             log_host = "192.168.30.1"
