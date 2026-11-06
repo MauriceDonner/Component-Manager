@@ -3,7 +3,7 @@ import ipaddress
 import logging
 from comp_mgr.ui.common_ui import *
 from comp_mgr.comp import Rorze
-from comp_mgr.config import COMPONENT_MENU_OPTIONS
+from comp_mgr.config import COMPONENT_MENU_OPTIONS, LP_INPUT_SIGNAL, LP_OUTPUT_SIGNAL
 from comp_mgr.exceptions import *
 
 logger = logging.getLogger(__name__)
@@ -48,7 +48,6 @@ class ComponentMenu:
         self.status_message = msg
         self.status_until = time.time() + duration
 
-    # TODO draw menu options only when component is not busy (should function - test this)
     def draw(self, stdscr, current_row, labels):
         c = self.component
         stdscr.clear()
@@ -190,6 +189,40 @@ class ComponentMenu:
                 self.set_status(f"IP address parsing error. Expected 4 octets in {ip}")
         return _action
 
+    def get_input_signal_popup(self, stdscr):
+        def _action(component):
+
+            # Read the input / output signal
+            input, output = component.get_io_signal()
+
+            lines = []
+            for i, bit in enumerate(input):
+                if int(bit):
+                    line = f"{i:2}: {LP_INPUT_SIGNAL[str(i)]}"
+                    lines.append({"text": line, "align": "left"})
+                else:
+                    lines.append({"text": "", "align": "left"})
+
+            ConfirmationPopup(stdscr, "Input signals", lines, num_colums=2, colum_length=16, only_confirm=True)
+        return _action
+
+    def get_output_signal_popup(self, stdscr):
+        def _action(component):
+
+            # Read the input / output signal
+            input, output = component.get_io_signal()
+
+            lines = []
+            for i, bit in enumerate(output):
+                if bit:
+                    line = f"{i:2}: {LP_OUTPUT_SIGNAL[str(i)]}"
+                    lines.append({"text": line, "align": "left"})
+                else:
+                    lines.append({"text": "", "align": "left"})
+
+            ConfirmationPopup(stdscr, "Input signals", lines, num_colums=2, colum_length=16, only_confirm=True)
+        return _action
+
     def set_speed_popup(self, stdscr):
         def _action(component):
             # Read speed from component
@@ -243,7 +276,7 @@ class ComponentMenu:
             }
 
             # Let the user choose the station ID or fallback to standard station IDs
-            station_id = PopupInput(stdscr,"Enter Station ID for stage teaching (leave blank if standard)", "Station ID:").draw()
+            station_id = PopupInput(stdscr,"Enter Station ID for stage (leave blank if standard)", "Station ID:").draw()
 
             # If the standard is selected,
             if station_id == "":
@@ -313,6 +346,8 @@ class ComponentMenu:
                 'y_offset_lower':   component.get_teaching_value(station_id_int, 7),
                 'x_offset_flipped': component.get_teaching_value(station_id_int+1, 0),
                 'y_offset_flipped': component.get_teaching_value(station_id_int+1, 6),
+                'x_lower_flipped':  component.get_teaching_value(station_id_int+1, 1), # Also save unused stations
+                'y_lower_flipped':  component.get_teaching_value(station_id_int+1, 7), # Also save unused stations
             }
 
             logger.debug(f"Acquired data: {teaching_values}")
@@ -347,7 +382,10 @@ class ComponentMenu:
             component.set_teaching_value(station_id_int, 1, updated_values['x_offset_lower'], write=0)
             component.set_teaching_value(station_id_int, 7, updated_values['y_offset_lower'], write=0)
             component.set_teaching_value(station_id_int+1, 0, updated_values['x_offset_flipped'], write=0)
-            component.set_teaching_value(station_id_int+1, 6, updated_values['y_offset_flipped'], write=1)
+            component.set_teaching_value(station_id_int+1, 6, updated_values['y_offset_flipped'], write=0)
+            # Make sure unused teaching stations remain unaltered (It changes automatically, so we revert)
+            component.set_teaching_value(station_id_int+1, 1, updated_values['x_lower_flipped'], ignore_large=True, write=0)
+            component.set_teaching_value(station_id_int+1, 7, updated_values['y_lower_flipped'], ignore_large=True, write=1)
 
         return _action
     

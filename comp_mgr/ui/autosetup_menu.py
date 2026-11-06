@@ -364,7 +364,7 @@ class AutosetupMenu:
         logger.info("Determining system config...")
         self.create_system_config(stdscr)
 
-        # Check, how to setup loadports TODO: Does not update config
+        # Check, how to setup loadports
         self.check_loadport_configuration() 
 
         logger.info('=== AUTOSETUP COMPONENTS ===')

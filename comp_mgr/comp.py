@@ -323,6 +323,20 @@ class Rorze():
         message = self.send_and_read(command)
         self.status = f"Rotary switch position: {message}"
 
+    def get_io_signal(self):
+        command = f"{self.read_name()}.GPIO"
+        message = self.send_and_read(command)
+        if self.identifier == "RV201-F07-000":
+            bit_length=64
+        else:
+            logger.error(f"Signal I/O not implemented for component {self.identifier}")
+            raise UnknownComponent(f"Signal I/O not implemented for component {self.identifier}")
+
+        input = bin(int(message.split("/")[0],16)[2:].zfill(bit_length))
+        output = bin(int(message.split("/")[1],16)[2:].zfill(bit_length))
+
+        return input, output
+
     def get_status(self):
         command = f"{self.read_name()}.STAT"
         message = self.send_and_read(command)
@@ -522,24 +536,27 @@ class Rorze():
 
     def set_spindle_angle(self, spindle_angle, write=1):
         if self.identifier == "RA320_003":
-            command = f"{self.read_name()}.DALN.STDT[0][14]={spindle_angle}"
-            self.send_and_read(command)
             command = f"{self.read_name()}.DALN.STDT[0][15]={spindle_angle}"
             self.send_and_read(command)
             if write: self.write_changes()
 
-    def set_teaching_value(self, station_id, column, value, write=1):
+    def set_teaching_value(self, station_id, column, value, ignore_large=False, write=1):
         """Set a single value in the teaching matrix. Throws an exception if that change is too large"""
-        #Get teaching value
+        # Get teaching value
         command = f"{self.read_name()}.DTRB.GTDA[{station_id}][{column}]"
         before = int(self.send_and_read(command).split(':')[1])
 
-        if abs(before-value) > 2000:
+        # For large deviations, abort
+        if (abs(before-value) > 2000) and not ignore_large:
             error = "Large change in teaching value detected"
             logger.error("Large change in teaching data detected")
             raise LargeTeachingChange(error)
 
-        logger.debug(f"Setting station {station_id} column {column} from {before} to {value}")
+        # The ignore_large flag is usually used to revert an automatically set station back to its original value
+        if ignore_large:
+            logger.debug(f"Reverting station {station_id} column {column} to {value}")
+        else:
+            logger.debug(f"Setting station {station_id} column {column} to {value}")
 
         command = f"{self.read_name()}.DTRB.STDA[{station_id}][{column}]={value}"
         self.send_and_read(command)
@@ -620,7 +637,7 @@ class Rorze():
                 prefix = f"a{name}.{block_name}.{get_command[:4]}:" # Cuts the bracket of the get command GTDT[000]
                 if not prefix == block[:len(prefix)]:
                     e = f"Mismatch between sent command and received command: {block} / {prefix}"
-                    raise Exception(e)
+                    raise MismatchedReply(e)
                 block = block[len(prefix):]
 
                 set_string = f"{block_name}.{set_command}={block}"
@@ -640,7 +657,7 @@ class Rorze():
                     prefix = f"a{name}.{block_name}.{get_command[:4]}:" # Cuts the bracket of the get command GTDT[000]
                     if not prefix == block[:len(prefix)]:
                         e = f"Mismatch between sent command and received command: {block} / {prefix}"
-                        raise Exception(e)
+                        raise MismatchedReply(e)
                     block = block[len(prefix):]
 
                     # Write to file
@@ -787,9 +804,13 @@ class Rorze():
                     read_block(self, "DAXM", 400, f"STDT[{i}]", backup)
                 read_block(self,"DSSC", 32, "STDT", backup)
                 read_block(self,"DIND", 4, "STDT", backup)
-                # If Framed arm is present, read DALN
-                if any(arm == "25" for arm in [arm1, arm2]):
-                    read_block(self,"DALN", 32, "STDT", backup)
+                read_block(self,"DALN", 32, "STDT", backup)
+                # To prevent crash, ignore exception here
+                try:
+                    read_block(self,"DIAG", 21, "STDT", backup)
+                except MismatchedReply:
+                    logger.warning("Skipped 'DIAG' data acquisition - no robot data found")
+
 
         def read_data_sim(filename):
             logger.warning("Simulating backup file")

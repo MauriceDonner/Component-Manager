@@ -3,6 +3,7 @@ import logging
 import sys
 
 from comp_mgr.ui.common_ui import *
+from comp_mgr.config import LP_OUTPUT_SIGNAL
 # from comp_mgr.cli.component_menu import ComponentMenu
 # from comp_mgr.cli.common_ui import draw_status_popup
 
@@ -14,6 +15,7 @@ class TestingMenu:
         self.tests = {
             "hello_world": self.hello_world,
             "update_center_popup": self.update_center_popup,
+            "io_signal_popup": self.io_popup,
             "Back": None,
             "Quit": None
         }
@@ -83,13 +85,29 @@ class TestingMenu:
             logger.debug(f"{coord['label']}: {coord['value']}")
         
         logger.info("Adjusting centering values...")
+        updated_values = {
+            'x_offset_upper':   options['x_offset_upper']["value"], 
+            'y_offset_upper':   options['y_offset_upper']["value"], 
+            'x_offset_lower':   options['x_offset_lower']["value"], 
+            'y_offset_lower':   options['y_offset_lower']["value"], 
+            'x_offset_flipped': options['x_offset_flipped']["value"], 
+            'y_offset_flipped': options['y_offset_flipped']["value"], 
+        }
 
-        lines = [
-        {"text": "Please confirm the following action:", "align": "center"},
-        {"text": "The wafer centering values will be updated.", "align": "left"},
-        {"text": "This cannot be undone.", "align": "center"},
-        ]
-        popup = ConfirmationPopup(stdscr, "Confirm update", lines)
+        # Compare each value
+        lines = []
+        for coord in setting.values():
+            if coord['label'] == 'Confirm': continue
+            coord_key = coord['key']
+            original_value = 0
+            updated_values[coord_key] = original_value + int(coord['value'])
+            line = f"{coord['label']}: {original_value} + {coord['value']} -> {updated_values[coord_key]}"
+            lines.append({"text": line, "align": "left"})
+
+        logger.debug(f"Updated values: {updated_values}")
+        
+        popup = ConfirmationPopup(stdscr, "Confirm teaching changes", lines)
+
         result = popup.run()
 
         if result == "Confirm":
@@ -98,4 +116,19 @@ class TestingMenu:
             logger.debug("Reject")
 
         sys.exit(0)
-        # component.update_center(setting) #TODO write component function
+
+    def io_popup(self,stdscr):
+        logger.debug("Hello")
+        input = '0000000000000000110000000000000001001111111111010001010101110000'
+        # Read the input / output signal
+        lines = []
+        for i, bit in enumerate(input[::-1]):
+            if int(bit):
+                line = f"{i:2}: {LP_OUTPUT_SIGNAL[str(i)]}"
+                lines.append({"text": line, "align": "left"})
+            else:
+                line = f"{i:2}:"
+                lines.append({"text": "", "align": "left"})
+
+        logger.debug(lines)
+        ConfirmationPopup(stdscr, "Input signals", lines, num_columns=4, column_length=16, only_confirm=True).run()

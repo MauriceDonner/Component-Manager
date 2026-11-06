@@ -2,6 +2,7 @@ import curses
 import time
 import logging
 import sys
+from comp_mgr.exceptions import *
 
 logger = logging.getLogger(__name__)
 
@@ -193,125 +194,197 @@ class PopupMenu:
                 elif type == "confirmation":
                     return self.config
                 else:
-                    break
+                    raise UserCancelCommand("Operation cancelled")
             elif key == 27:  # ESC to exit
                 break
 
         del win  # Cleanup window
 
 class ConfirmationPopup:
-    def __init__(self, stdscr, title, lines):
+    def __init__(self, stdscr, title, lines, num_columns=1, column_length=10, column_spacing=3, only_confirm=False):
         """
         :param stdscr: curses main window
-        :param title: str – popup title
-        :param lines: list[dict] – lines to display
-        Example:
-           [{"text": "Are you sure?", "align": "center"},
-            {"text": "This will modify the configuration.", "align": "left"},
-            {"text": "The change cannot be undone.", "align": "center"}]
+        :param title: str - popup title
+        :param lines: list[dict] - lines to display
+        :param num_columns: int - number of text columns
+        :param column_length: int - maximum display lines per column
+        :param column_spacing: int - horizontal spacing between columns
+        :param only_confirm: bool - display only the Confirm button
         """
         self.stdscr = stdscr
         self.title = title
         self.lines = lines
-        self.current_button = 0
 
-        self.buttons = ["Confirm", "Reject"]
+        self.num_columns = max(1, num_columns)
+        self.column_length = max(1, column_length)
+        self.column_spacing = max(0, column_spacing)
+
+        self.current_button = 0
+        self.buttons = (["[ Confirm ]"] if only_confirm else ["[ Confirm ]", "[ Reject ]"])
+
+    def _format_columns(self, max_column_width):
+        """Wrap text and distribute display lines across columns."""
+        formatted_lines = []
+
+        for line in self.lines:
+            text = str(line.get("text", ""))
+            alignment = line.get("align", "left")
+
+            if not text.strip():
+                formatted_lines.append(("", alignment))
+                continue
+
+            formatted_lines.append((text.strip(), alignment))
+
+        columns = []
+
+        for column_index in range(self.num_columns):
+            start = column_index * self.column_length
+            end = start + self.column_length
+
+            columns.append(formatted_lines[start:end])
+
+        # Determine each column's actual width from its text.
+        column_widths = [
+            max(
+                (len(text) for text, _ in column),
+                default=0,
+            )
+            for column in columns
+        ]
+
+        return columns, column_widths
+
+    def _get_layout(self):
+        """Calculate columns and widths based on available terminal space."""
+        screen_height, screen_width = self.stdscr.getmaxyx()
+
+        # Available width for text inside the popup.
+        available_width = max(1, screen_width - 6)
+
+        # Ensure all columns can fit within the terminal.
+        total_spacing = (self.num_columns - 1) * self.column_spacing
+        max_column_width = max(
+            1,
+            (available_width - total_spacing) // self.num_columns,
+        )
+
+        columns, column_widths = self._format_columns(max_column_width)
+
+        text_width = sum(column_widths) + total_spacing
+
+        return columns, column_widths, text_width, screen_height, screen_width
 
     def draw(self, win):
         """Draw the popup."""
-        win.clear()
+        win.erase()
         win.box()
 
         height, width = win.getmaxyx()
 
         # Title
         win.attron(curses.A_BOLD)
-        win.addstr(0, 2, f" {self.title} ")
+        try:
+            win.addstr(0, 2, f" {self.title} ")
+        except curses.error:
+            pass
         win.attroff(curses.A_BOLD)
 
-        # Draw text lines
-        for i, line in enumerate(self.lines):
-            text = line.get("text", "")
-            alignment = line.get("align", "left")
+        columns, column_widths, _, _, _ = self._get_layout()
 
-            # Don't let text overwrite the box borders
-            available_width = width - 4
-            text = text[:available_width]
+        # Draw columns using cumulative widths.
+        x_start = 2
 
-            if alignment == "center":
-                x = (width - len(text)) // 2
-            else:
-                x = 2
+        for column, column_width in zip(columns, column_widths):
+            for row_index, (text, alignment) in enumerate(column):
+                y = row_index + 2
 
-            try:
-                win.addstr(i + 2, x, text)
-            except curses.error:
-                pass
+                # Keep text above the buttons.
+                if y >= height - 3:
+                    continue
+
+                if alignment == "center":
+                    x = x_start + max(
+                        0,
+                        (column_width - len(text)) // 2,
+                    )
+                else:
+                    x = x_start
+
+                available_width = width - x - 2
+
+                if available_width <= 0:
+                    continue
+
+                try:
+                    win.addstr(y, x, text[:available_width])
+                except curses.error:
+                    pass
+
+            # Move past this column using its actual width.
+            x_start += column_width + self.column_spacing
 
         # Buttons
         button_y = height - 2
+        button_spacing = 6
 
-        confirm = "[ Confirm ]"
-        reject = "[ Reject ]"
+        total_button_width = (
+            sum(len(button) for button in self.buttons)
+            + button_spacing * (len(self.buttons) - 1)
+        )
 
-        total_width = len(confirm) + len(reject) + 6
-        start_x = (width - total_width) // 2
+        start_x = max(1, (width - total_button_width) // 2)
+        x = start_x
 
-        confirm_x = start_x
-        reject_x = confirm_x + len(confirm) + 6
+        for i, button in enumerate(self.buttons):
+            if self.current_button == i:
+                win.attron(curses.color_pair(1))
 
-        if self.current_button == 0:
-            win.attron(curses.color_pair(1))
-            win.addstr(button_y, confirm_x, confirm)
-            win.attroff(curses.color_pair(1))
-            win.addstr(button_y, reject_x, reject)
-        else:
-            win.addstr(button_y, confirm_x, confirm)
-            win.attron(curses.color_pair(1))
-            win.addstr(button_y, reject_x, reject)
-            win.attroff(curses.color_pair(1))
+            try:
+                win.addstr(button_y, x, button)
+            except curses.error:
+                pass
+
+            if self.current_button == i:
+                win.attroff(curses.color_pair(1))
+
+            x += len(button) + button_spacing
 
         win.refresh()
 
     def run(self):
-        """Run the confirmation popup and return the selected button."""
-        height, width = self.stdscr.getmaxyx()
+        """Run the confirmation popup and return the selected action."""
+        _, _, text_width, screen_height, screen_width = self._get_layout()
 
-        # +6 gives room for:
-        # top border
-        # title
-        # spacing
-        # text
-        # buttons
-        # bottom border
-        win_height = len(self.lines) + 6
-
-        # Make popup wide enough for both buttons and the longest line
-        longest_line = max(
-            [len(str(line.get("text", ""))) for line in self.lines],
-            default=0
+        button_spacing = 6
+        button_width = (
+            sum(len(button) for button in self.buttons)
+            + button_spacing * (len(self.buttons) - 1)
         )
-
-        button_width = len("[ Confirm ]") + len("[ Reject ]") + 6
 
         win_width = max(
-            width // 2,
-            longest_line + 4,
-            button_width + 4
+            text_width + 4,
+            button_width + 4,
+            len(self.title) + 4,
         )
 
-        # Don't make popup larger than terminal
-        win_width = min(win_width, width - 2)
-        win_height = min(win_height, height - 2)
+        win_height = self.column_length + 5
 
-        start_y = (height - win_height) // 2
-        start_x = (width - win_width) // 2
+        # Constrain the popup to the terminal.
+        win_width = min(win_width, screen_width - 2)
+        win_height = min(win_height, screen_height - 2)
+
+        if win_width < 4 or win_height < 4:
+            return "Reject"
+
+        start_y = (screen_height - win_height) // 2
+        start_x = (screen_width - win_width) // 2
 
         win = curses.newwin(
             win_height,
             win_width,
             start_y,
-            start_x
+            start_x,
         )
 
         win.keypad(True)
@@ -320,27 +393,41 @@ class ConfirmationPopup:
         curses.init_pair(
             1,
             curses.COLOR_BLACK,
-            curses.COLOR_WHITE
+            curses.COLOR_WHITE,
         )
 
-        while True:
-            self.draw(win)
+        try:
+            while True:
+                self.draw(win)
+                key = win.getch()
 
-            key = win.getch()
+                if len(self.buttons) == 1:
+                    if key in (ord("\n"), curses.KEY_ENTER, 27):
+                        return "Confirm"
 
-            if key in (curses.KEY_LEFT, curses.KEY_UP):
-                self.current_button = 0
+                else:
+                    if key in (curses.KEY_LEFT, curses.KEY_UP):
+                        self.current_button = max(
+                            0, self.current_button - 1
+                        )
 
-            elif key in (curses.KEY_RIGHT, curses.KEY_DOWN):
-                self.current_button = 1
+                    elif key in (curses.KEY_RIGHT, curses.KEY_DOWN):
+                        self.current_button = min(
+                            len(self.buttons) - 1,
+                            self.current_button + 1,
+                        )
 
-            elif key in (ord("\n"), curses.KEY_ENTER):
-                return self.buttons[self.current_button]
+                    elif key in (ord("\n"), curses.KEY_ENTER):
+                        if self.buttons[self.current_button] == "[ Confirm ]":
+                            return "Confirm"
+                        elif self.buttons[self.current_button] == "[ Reject ]":
+                            return "Reject"
 
-            elif key == 27:  # ESC
-                return "Reject"
+                    elif key == 27:
+                        return "Reject"
 
-        del win
+        finally:
+            del win
 
 class PopupInput:
     def __init__(self, stdscr, title, text):

@@ -20,6 +20,9 @@ class DoubleConfiguration(AutosetupMenuError):
     """Raise when there are both WMC and SemDex Components found"""
     pass
 
+class MismatchedReply(Exception):
+    """Raise, when sent and received string headers do not match"""
+
 class MultipleUnconfiguredLoadports(AutosetupMenuError):
     """Raise, when there are multiple unconfigured loadports found"""
     pass
@@ -46,6 +49,10 @@ class Unhandled(Exception):
 
 class UnknownComponent(AutosetupMenuError):
     """Raise when the component has not been added yet"""
+    pass
+
+class UserCancelCommand(Exception):
+    """Raise when the User uses the 'Back' button to exit a menu"""
     pass
 
 class TeachingDataOutOfRange(ComponentMenuError):
