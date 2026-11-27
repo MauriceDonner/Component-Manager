@@ -804,8 +804,11 @@ class Rorze():
                     read_block(self, "DAXM", 400, f"STDT[{i}]", backup)
                 read_block(self,"DSSC", 32, "STDT", backup)
                 read_block(self,"DIND", 4, "STDT", backup)
-                read_block(self,"DALN", 32, "STDT", backup)
                 # To prevent crash, ignore exception here
+                try:
+                    read_block(self,"DALN", 32, "STDT", backup)
+                except MismatchedReply:
+                    logger.warning("Skipped 'DALN' data acquisition - no robot data found")
                 try:
                     read_block(self,"DIAG", 21, "STDT", backup)
                 except MismatchedReply:
